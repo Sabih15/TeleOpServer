@@ -15,6 +15,16 @@ import (
 	_ "github.com/sabih15/TeleOpServer/docs" // registers the generated swagger spec
 )
 
+const swaggerLoginInterceptor = `(res) => {
+  try {
+    if (res.ok && res.url && res.url.endsWith("/auth/login")) {
+      const token = JSON.parse(res.text).token;
+      if (token) { window.ui.preauthorizeApiKey("BearerAuth", "Bearer " + token); }
+    }
+  } catch (e) { console.warn("swagger auto-authorize failed", e); }
+  return res;
+}`
+
 type Server struct {
 	router *chi.Mux
 	cfg    *config.Config
@@ -27,7 +37,14 @@ func NewBaseRouter() *chi.Mux {
 	r.Use(chimiddleware.RequestID)
 	r.Use(appmiddleware.RequestLogger)
 
-	r.Get("/swagger/*", httpswagger.WrapHandler)
+	r.Get("/swagger/*", httpswagger.Handler(
+		httpswagger.PersistAuthorization(true), // keep the token across page reloads (localStorage)
+		// After a successful POST /auth/login, authorize automatically with
+		// "Bearer <token>" so the Authorize dialog never has to be filled in by hand.
+		httpswagger.UIConfig(map[string]string{
+			"responseInterceptor": swaggerLoginInterceptor,
+		}),
+	))
 	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/swagger/index.html", http.StatusMovedPermanently)
 	})
